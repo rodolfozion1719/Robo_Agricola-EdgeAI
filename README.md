@@ -2,7 +2,7 @@
 
 # 🌱 Agrobot — Robô Agrícola Autônomo & Edge AI
 
-**Simulador de percepção por visão aérea (Drone/Satélite), navegação híbrida, cobertura de pulverização e inferência embarcada (Edge AI)**
+**Simulador autônomo ponta a ponta: da visão aérea de drone à decisão embarcada em tempo real**
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![NumPy](https://img.shields.io/badge/NumPy-013243?style=for-the-badge&logo=numpy&logoColor=white)](https://numpy.org/)
@@ -11,49 +11,28 @@
 [![Matplotlib](https://img.shields.io/badge/Matplotlib-11557C?style=for-the-badge&logo=python&logoColor=white)](https://matplotlib.org/)
 [![Pillow](https://img.shields.io/badge/Pillow-Pillow-yellow?style=for-the-badge&logo=python&logoColor=white)](https://python-pillow.org/)
 
-*Projeto desenvolvido no Instituto de Ciências Exatas e Tecnológicas — **Universidade Federal de Jataí (UFJ)***
+*Projeto concebido no Instituto de Ciências Exatas e Tecnológicas da Universidade Federal de Jataí (UFJ).*
 
 </div>
 
 ---
 
-## 📌 Visão Geral da Versão Final
+## 🎯 O que é este projeto?
 
-Nesta versão, o robô **não depende mais de uma matriz digitada manualmente**: ele recebe uma **imagem aérea/drone da lavoura** (ex: `lavoura_2.png`), realiza segmentação por cores no espaço **HSV** e discretiza a fazenda em um Grid Map numérico. A partir disso:
-1. Localiza automaticamente a melhor posição para a **Garagem/Base** através de busca em largura (**BFS**).
-2. Agrupa manchas de praga vermelhas/laranjas e calcula a **cobertura ótima de paradas** para a barra de pulverização ($3 \times 3$ células).
-3. Navega com **A\*** ponderado por terreno (estrada = custo 1, plantio = custo 3 para não amassar a cultura).
-4. Usa **Raycasting Ultrassônico** para detectar obstáculos que não estavam na foto (ex: caminhonetes ou máquinas na pista) e replaneja a rota em tempo real.
-5. Executa **Spot Spraying (Edge AI)**: classifica as amostras via `RandomForest` localmente antes de borrifar o defensivo.
-6. Renderiza um **painel visual triplo** (Mundo Físico / Visão da Máquina / Telemetria) e salva a animação completa em **`missao_robo.gif`**.
+Na agricultura moderna, pulverizar veneno em uma plantação inteira causa desperdício financeiro e danos ambientais severos. A solução ideal é a **pulverização seletiva (*Spot Spraying*)**: o robô vai apenas onde há infestação e aplica o defensivo cirurgicamente.
 
----
-
-## 🏛️ Os 4 Pilares Arquiteturais (Visão do Sistema)
-
-```
-┌───────────────────────────────────────────────────────────────────────────┐
-│                        ARQUITETURA DO AGROBOT                             │
-├─────────────────────┬─────────────────────────────────────────────────────┤
-│ 1. Dados & ML       │ • RandomForestClassifier treinado localmente        │
-│    (Cérebro)        │ • Features: Canal Verde, Área Foliar, Altura        │
-├─────────────────────┼─────────────────────────────────────────────────────┤
-│ 2. Máquina Estados  │ • Padrão State (OOP / Polimorfismo)                 │
-│    (O Maestro)      │ • Transições: Verificação -> Deslocamento ->        │
-│                     │   Análise -> Pulverização -> Retorno Base           │
-├─────────────────────┼─────────────────────────────────────────────────────┤
-│ 3. Contexto & Física│ • Termodinâmica da Bateria: consumo proporcional    │
-│    (O Chassi)       │   à massa líquida do tanque (30kg a 50kg)           │
-│                     │ • Aceleração em retas e odometria com correção GPS  │
-├─────────────────────┼─────────────────────────────────────────────────────┤
-│ 4. Visão & Simulação│ • Segmentação HSV da foto da lavoura em matriz      │
-│    (O Monitor)      │ • Dashboard triplo Matplotlib em tempo real + GIF   │
-└─────────────────────┴─────────────────────────────────────────────────────┘
-```
+Este projeto é um **simulador autônomo completo** em Python. Ele resolve o problema desde a escala macro até a micro:
+1. **Macro:** Recebe uma foto aérea da fazenda tirada por drone/satélite e a converte em um mapa navegável.
+2. **Navegação Inteligente:** Traça a rota ideal evitando amassar a plantação e contornando lagos e pedras.
+3. **Segurança Reativa:** Se uma caminhonete ou obstáculo imprevisto bloquear a pista, ele freia e replaneja a rota sozinho via ultrassom (*Raycasting*).
+4. **Micro (Edge AI):** Ao chegar na planta suspeita, o robô liga a câmera e usa **Machine Learning (Random Forest)** localmente para confirmar se é praga ou cultura saudável antes de abrir os bicos de pulverização.
+5. **Física da Energia:** Modela o consumo de bateria atrelado ao peso do tanque (à medida que pulveriza, o robô fica mais leve e consome menos energia).
 
 ---
 
-## 🔄 Fluxo de Decisão e Ciclo de Vida
+## 🔄 Fluxo Completo de Execução
+
+O diagrama abaixo ilustra como a informação transita desde o processamento da imagem aérea até a tomada de decisão em campo:
 
 ```mermaid
 flowchart TD
@@ -100,62 +79,100 @@ flowchart TD
 
 ---
 
-## 🎨 Segmentação da Foto (Mundo Real vs Matriz)
+## 🏛️ Os 4 Pilares da Arquitetura
 
-| Cor na Foto | Classe Identificada | Valor na Matriz | Comportamento no A\* / Operação |
-| :--- | :--- | :---: | :--- |
-| **Bege Claro** | Estrada / Acesso Livre | `0` | Custo 1 (Pista rápida, menor atrito e maior velocidade). |
-| **Cinza Escuro / Azul** | Pedras, Muros, Lagoa | `1` | **Intransponível** (o robô contorna obrigatoriamente). |
-| **Verde** | Lavoura / Plantação Sadia | `2` | Custo 3 (Penalidade alta para evitar amassar a cultura). |
-| **Vermelho / Laranja** | Foco de Daninha / Praga | `3` | **Alvo** prioritário para inspeção e aplicação localizada. |
-| **Azul Claro (Simulado)** | Área Tratada | `4` | Célula pós-pulverização (bomba acionada). |
+O código foi arquitetado com isolamento estrito de responsabilidades para simular um sistema robótico real:
+
+| Pilar | Módulo / Tecnologia | O que faz no sistema |
+| :--- | :--- | :--- |
+| **1. Cérebro Preditivo** | `RandomForestClassifier` (Scikit-Learn) | Analisa três variáveis biométricas da planta: **Intensidade do Canal Verde**, **Área Foliar ($cm^2$)** e **Altura ($cm$)**. Se a confiança matemática for $> 70\%$, confirma praga; caso contrário, adota o princípio da precaução e poupa o produto químico. |
+| **2. O Maestro (FSM)** | Padrão *State* (`abc`, POO) | Gerencia a missão sem condicionais gigantes: `VerificandoMissao` $\rightarrow$ `IndoParaAlvo` $\rightarrow$ `AnalisandoPlanta` $\rightarrow$ `Pulverizando` $\rightarrow$ `RetornandoBase` $\rightarrow$ `Concluido`. |
+| **3. O Chassi & Física** | Modelagem Dinâmica | O consumo da bateria depende da tração e do peso: $30\,\text{kg}$ (chassi) $+ 20\,\text{kg}$ (calda cheia) $= 50\,\text{kg}$. A volta após a pulverização é significativamente mais econômica porque o tanque está vazio. |
+| **4. Visão & Simulação** | Processamento Digital & Matplotlib | Segmentação matricial por cor, animação com painel triplo em tempo real e exportação dos resultados em GIF e PNG. |
 
 ---
 
-## 💻 Guia Passo a Passo: Como Executar
+## 🗺️ Como a Imagem Vira um Mapa de Navegação?
 
-### Pré-requisitos
-* **Python 3.10 ou superior** instalado.
-* Git instalado.
+O software carrega a foto aérea da lavoura e analisa a matriz de pixels no espaço de cor **HSV**, categorizando o terreno em células discretas:
 
-### 1. Clone o repositório e instale os pacotes
+| Cor na Foto | Categoria | Célula | Comportamento no Algoritmo de Rota (A\*) |
+| :--- | :--- | :---: | :--- |
+| **Bege Claro** | Estrada / Trilha | `0` | **Custo 1 (Preferencial):** Pista rápida, permite aceleração máxima em linha reta. |
+| **Cinza / Azul Escuro** | Pedras, Lagos, Muros | `1` | **Intransponível (Infinito):** O robô contorna obrigatoriamente. |
+| **Verde** | Lavoura Sadia | `2` | **Custo 3 (Penalidade):** Pode ser atravessada se necessário, mas o robô evita para não compactar solo nem danificar a plantação. |
+| **Vermelho / Laranja** | Foco de Infestação | `3` | **Alvo:** Ponto crítico que define os clusters de pulverização. |
+| **Azul Claro (Simulado)** | Área Pulverizada | `4` | Registro visual de que a barra cobriu o setor com sucesso. |
+
+---
+
+## 🖥️ O Painel de Visualização Triplo
+
+Durante a simulação, o sistema renderiza uma janela interativa dividida em três partes integradas:
+
+```
+┌─────────────────────────┬─────────────────────────┬─────────────────────────┐
+│     1. MUNDO FÍSICO     │   2. VISÃO DA MÁQUINA   │      3. TELEMETRIA      │
+│  Foto aérea original,   │  Grid numérico [y][x]   │ Bateria em tempo real,  │
+│  marcação dos alvos e   │  com custos de terreno, │ peso do tanque, log de  │
+│  obstáculos imprevistos │  rotas A* calculadas    │ eventos e odometria     │
+│ (ex: caminhonete real)  │  e posição do robô [R]  │ (deriva vs correção GPS)│
+└─────────────────────────┴─────────────────────────┴─────────────────────────┘
+```
+
+---
+
+## 🚀 Como Executar o Projeto
+
+### 1. Clonar o repositório e preparar o ambiente
 
 ```bash
+# Clone o repositório
 git clone https://github.com/rodolfozion1719/Robo_Agricola-EdgeAI.git
 cd Robo_Agricola-EdgeAI
+
+# (Recomendado) Crie e ative um ambiente virtual
+python -m venv venv
+
+# No Windows:
+venv\Scripts\activate
+# No Linux/Mac:
+source venv/bin/activate
+
+# Instale as dependências
 pip install -r requirements.txt
 ```
 
-### 2. Executando com uma Imagem de Lavoura
+### 2. Rodando com uma imagem de lavoura
 
-Você pode passar qualquer foto de lavoura via linha de comando:
+Você pode passar qualquer foto de lavoura (como a `lavoura_2.png` incluída no projeto):
 
 ```bash
-# Executa a simulação carregando a imagem fornecida:
 python robo_agricola.py lavoura_2.png
 ```
 
-* O robô processará a imagem, transformará em grade de navegação, posicionará a garagem e iniciará a missão.
-* A animação do painel triplo será apresentada e o arquivo **`missao_robo.gif`** será gerado automaticamente.
+O sistema fará a leitura da imagem, detectará a mancha de praga, escolherá a garagem ideal via BFS, calculará as rotas e iniciará a navegação. Ao final, salvará automaticamente:
+* **`missao_robo.gif`**: Animação completa de todos os passos da missão.
+* **`odometria_vs_real.png`**: Gráfico comparando a posição estimada (*odometria*) com a real e as correções via satélite (GPS).
 
-### 3. Executando no Modo Padrão (Sem Imagem)
+### 3. Rodando no modo padrão (sem imagem externa)
 
-Caso rode sem passar arquivo:
+Se executar diretamente sem parâmetros:
 ```bash
 python robo_agricola.py
 ```
-O simulador usará a fazenda sintética baseada no grid original $10 \times 10$ da disciplina.
+O robô usará a fazenda padrão sintetizada proceduralmente em resolução $10 \times 10$.
 
 ### 4. Executando no Google Colab
 
-Basta abrir o arquivo no Google Colab e executar:
-1. O Colab exibirá um botão **"Escolher arquivos"**.
-2. Faça o upload de `lavoura_2.png` (ou cancele para usar o mapa padrão).
-3. O painel interativo renderizará os passos diretamente no notebook.
+Basta abrir o arquivo `robo_agricola.py` em uma célula do Google Colab e executar:
+1. Uma janela de upload interativa abrirá automaticamente: **"Escolher arquivos"**.
+2. Selecione a imagem da fazenda (`lavoura_2.png`).
+3. O simulador atualizará os frames visualmente direto na interface do Colab.
 
-### 5. Executando os Testes Automatizados
+### 5. Executando os testes automatizados
 
-O sistema conta com testes que verificam raycasting, matriz inversa, falhas por bateria baixa e rotas bloqueadas:
+Para verificar a integridade dos sensores de raycasting, o classificador ML, a odometria e o sistema de segurança de bateria:
 
 ```bash
 python robo_agricola.py --testes
@@ -163,18 +180,19 @@ python robo_agricola.py --testes
 
 ---
 
-## 📊 Física da Energia e Dinâmica de Peso
+## 📂 Estrutura do Repositório
 
-* **Peso Inicial (Tanque Cheio):** $30\,\text{kg (chassi)} + 20\,\text{kg (calda)} = 50\,\text{kg}$.
-* **Consumo por Bloco:** $\text{Consumo} = (1.5 + \text{litros} \times 0.05) \times \text{escala}$.
-* **Impacto do Spot Spraying na Volta:**
-  * Se pulverizou: retorna com peso mínimo ($30\,\text{kg}$), economizando bateria por bloco percorrido.
-  * Se o alvo for saudável: retorna pesado ($50\,\text{kg}$), com maior gasto proporcional.
-* **Custo da Bomba:** O acionamento elétrico da bomba de pulverização debita bateria proporcionalmente ao número de células cobertas.
+```text
+Robo_Agricola-EdgeAI/
+├── robo_agricola.py         # Código-fonte principal com simulação, FSM, ML e testes
+├── lavoura_2.png            # Imagem aérea de exemplo para teste do simulador
+├── requirements.txt         # Bibliotecas necessárias (numpy, pandas, sklearn, pillow, etc.)
+├── .gitignore               # Ignora artefatos temporários, ambientes virtuais e caches
+└── README.md                # Documentação técnica do projeto
+```
 
 ---
 
-## 📂 Artefatos Gerados
-
-* `missao_robo.gif`: Animação visual completa dos 3 painéis (mundo físico, visão de máquina e telemetria).
-* `odometria_vs_real.png`: Gráfico bidimensional comparando a rota teórica, o drift com ruído gaussiano e as correções com GPS.
+<div align="center">
+  <sub>Desenvolvido como projeto de simulação de sistemas inteligentes autônomos aplicados ao agronegócio.</sub>
+</div>
