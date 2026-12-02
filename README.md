@@ -1,197 +1,180 @@
 <div align="center">
 
-# 🌱 Robô Agrícola Autônomo — Edge AI & Navegação Híbrida
+# 🌱 Agrobot — Robô Agrícola Autônomo & Edge AI
 
-**Simulador de percepção, navegação autônoma e tomada de decisão local para agricultura de precisão**
+**Simulador de percepção por visão aérea (Drone/Satélite), navegação híbrida, cobertura de pulverização e inferência embarcada (Edge AI)**
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![NumPy](https://img.shields.io/badge/NumPy-013243?style=for-the-badge&logo=numpy&logoColor=white)](https://numpy.org/)
+[![Pandas](https://img.shields.io/badge/Pandas-150458?style=for-the-badge&logo=pandas&logoColor=white)](https://pandas.pydata.org/)
 [![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?style=for-the-badge&logo=scikit-learn&logoColor=white)](https://scikit-learn.org/)
 [![Matplotlib](https://img.shields.io/badge/Matplotlib-11557C?style=for-the-badge&logo=python&logoColor=white)](https://matplotlib.org/)
+[![Pillow](https://img.shields.io/badge/Pillow-Pillow-yellow?style=for-the-badge&logo=python&logoColor=white)](https://python-pillow.org/)
+
+*Projeto desenvolvido no Instituto de Ciências Exatas e Tecnológicas — **Universidade Federal de Jataí (UFJ)***
 
 </div>
 
 ---
 
-## 📌 Visão Geral
+## 📌 Visão Geral da Versão Final
 
-Este projeto simula um **robô agrícola autônomo** em ambiente de grid 2D com diferentes terrenos (corredor livre e lavoura densa), obstáculos dinâmicos/imprevistos ("névoa de guerra") e restrições energéticas estritas.
-
-O projeto foi projetado com a filosofia de **Edge AI / On-Device Decision**: o robô realiza a inferência de inteligência artificial e o replanejamento reativo **100% localmente**, sem depender de conexão contínua de internet ou nuvem na lavoura.
+Nesta versão, o robô **não depende mais de uma matriz digitada manualmente**: ele recebe uma **imagem aérea/drone da lavoura** (ex: `lavoura_2.png`), realiza segmentação por cores no espaço **HSV** e discretiza a fazenda em um Grid Map numérico. A partir disso:
+1. Localiza automaticamente a melhor posição para a **Garagem/Base** através de busca em largura (**BFS**).
+2. Agrupa manchas de praga vermelhas/laranjas e calcula a **cobertura ótima de paradas** para a barra de pulverização ($3 \times 3$ células).
+3. Navega com **A\*** ponderado por terreno (estrada = custo 1, plantio = custo 3 para não amassar a cultura).
+4. Usa **Raycasting Ultrassônico** para detectar obstáculos que não estavam na foto (ex: caminhonetes ou máquinas na pista) e replaneja a rota em tempo real.
+5. Executa **Spot Spraying (Edge AI)**: classifica as amostras via `RandomForest` localmente antes de borrifar o defensivo.
+6. Renderiza um **painel visual triplo** (Mundo Físico / Visão da Máquina / Telemetria) e salva a animação completa em **`missao_robo.gif`**.
 
 ---
 
-## 🏗️ Arquitetura do Sistema e Fluxo do Código
+## 🏛️ Os 4 Pilares Arquiteturais (Visão do Sistema)
 
-O fluxo do robô combina uma **Máquina de Estados Finitos (FSM - State Pattern)**, uma **camada deliberativa** (A*), uma **camada reativa** (sensores ultrassônicos por raycasting) e o modelo de **Machine Learning** embarcado:
+```
+┌───────────────────────────────────────────────────────────────────────────┐
+│                        ARQUITETURA DO AGROBOT                             │
+├─────────────────────┬─────────────────────────────────────────────────────┤
+│ 1. Dados & ML       │ • RandomForestClassifier treinado localmente        │
+│    (Cérebro)        │ • Features: Canal Verde, Área Foliar, Altura        │
+├─────────────────────┼─────────────────────────────────────────────────────┤
+│ 2. Máquina Estados  │ • Padrão State (OOP / Polimorfismo)                 │
+│    (O Maestro)      │ • Transições: Verificação -> Deslocamento ->        │
+│                     │   Análise -> Pulverização -> Retorno Base           │
+├─────────────────────┼─────────────────────────────────────────────────────┤
+│ 3. Contexto & Física│ • Termodinâmica da Bateria: consumo proporcional    │
+│    (O Chassi)       │   à massa líquida do tanque (30kg a 50kg)           │
+│                     │ • Aceleração em retas e odometria com correção GPS  │
+├─────────────────────┼─────────────────────────────────────────────────────┤
+│ 4. Visão & Simulação│ • Segmentação HSV da foto da lavoura em matriz      │
+│    (O Monitor)      │ • Dashboard triplo Matplotlib em tempo real + GIF   │
+└─────────────────────┴─────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🔄 Fluxo de Decisão e Ciclo de Vida
 
 ```mermaid
 flowchart TD
-    subgraph INICIO["01. Inicialização & Pré-voo"]
-        A[Início: robo_agricola_final.py] --> B[Treinar Modelo ML: RandomForest]
-        B --> C[Estado: VerificandoMissao]
-        C -->|Simula rotas ida/volta| D{Energia suficiente\npara ida + pulv + volta?}
-        D -- Não --> E[Estado: FalhaCritica]
-        D -- Sim --> F[Estado: IndoParaAlvo]
+    subgraph S0["0. Visão Computacional (Foto -> Matriz)"]
+        FOTO[Imagem da Lavoura: PNG/JPG] --> SEG[Segmentação HSV: Estrada, Praga, Pedra/Lago]
+        SEG --> GRID[Grid Map Discretizado N x N]
+        GRID --> GARAGEM[BFS: Escolha Automática da Garagem]
     end
 
-    subgraph NAVEGACAO_IDA["02. Deslocamento & Reação"]
-        F --> G[Planejar Rota com A*]
-        G --> H[Navegar Passo a Passo]
-        H --> I{Raycast Sensor:\nObstáculo à frente?}
-        I -- Sim --> J[Reflexo Reativo:\nRegistra no mapa & Replaneja A*]
-        J --> H
-        I -- Não --> K[Atualiza Odometria + Drift + GPS]
-        K --> L{Chegou ao Alvo?}
-        L -- Não --> H
-        L -- Sim --> M[Estado: AnalisandoPlanta]
+    subgraph S1["1. Planejamento Deliberativo"]
+        GARAGEM --> COBERTURA[Planejar Paradas da Barra 3x3]
+        COBERTURA --> PREVOO{Bateria cobre\nIda + Pulv + Volta?}
+        PREVOO -- Não --> ABORTA[Falha Crítica / Abortar Missão]
+        PREVOO -- Sim --> ROTA_A[A*: Rota com Custo de Terreno]
     end
 
-    subgraph INFERENCIA["03. Edge AI (Decisão Local)"]
-        M --> N[Leitura Óptica: Verde, Área Foliar, Altura]
-        N --> O[Inferência Random Forest]
-        O --> P{Confiança >= 70%?}
-        P -- Não --> Q[Inconclusivo:\nPreservar por precaução]
-        P -- Sim & Praga --> R[Estado: Pulverizando]
-        P -- Sim & Saudável --> S[Estado: RetornandoBase]
-        R --> T[Aciona Bomba & Esvazia Tanque]
-        T --> S
-        Q --> S
+    subgraph S2["2. Navegação & Camada Reativa"]
+        ROTA_A --> ANDAR[Avançar 1 célula por tick]
+        ANDAR --> RAYCAST{Ultrassom Raycast:\nObstáculo surpresa?}
+        RAYCAST -- Sim --> FREIO[Reflexo: Freio Imediato & Replanejamento A*]
+        FREIO --> ANDAR
+        RAYCAST -- Não --> ODOM[Atualiza Odometria + Drift + GPS]
+        ODOM --> CHEGOU{Chegou na parada?}
+        CHEGOU -- Não --> ANDAR
+        CHEGOU -- Sim --> ANALISE[Estado: AnalisandoPlanta]
     end
 
-    subgraph RETORNO["04. Retorno & Telemetria"]
-        S --> U[Planejar Rota de Retorno A*]
-        U --> V[Navegação: Carga mais leve/eficiente]
-        V --> W[Estado: Concluido]
-        W --> X[Relatório Terminal + Salvar odometria_vs_real.png]
+    subgraph S3["3. Edge AI & Spot Spraying"]
+        ANALISE --> ML_PRED[Random Forest: Inferência Óptica Local]
+        ML_PRED --> CONF{Confiança >= 70% & Praga?}
+        CONF -- Sim --> PULV[Pulverizando: Esvazia Tanque & Alivia Peso]
+        CONF -- Não / Saudável --> PRESERV[Preservar: Economiza Insumo Químico]
+        PULV --> PROX_PARADA{Há mais paradas?}
+        PRESERV --> PROX_PARADA
+        PROX_PARADA -- Sim --> ROTA_A
+        PROX_PARADA -- Não --> RETORNO[RetornandoBase: Tanque Leve]
+    end
+
+    subgraph S4["4. Encerramento & Exportação"]
+        RETORNO --> CONCLUIDO[Concluído na Garagem]
+        CONCLUIDO --> EXPORT[Salva missao_robo.gif + odometria_vs_real.png]
     end
 ```
 
 ---
 
-## 🧪 Cobertura de Testes Automatizados (`--testes`)
+## 🎨 Segmentação da Foto (Mundo Real vs Matriz)
 
-O modo de testes automatizados valida o funcionamento do robô em 7 cenários críticos sem abrir interface gráfica:
-
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                        SUÍTE DE TESTES AUTOMÁTICOS                     │
-├───────────────────────┬────────────────────────────────────────────────┤
-│ Teste                 │ O que é avaliado                               │
-├───────────────────────┼────────────────────────────────────────────────┤
-│ 1. Sensor 1D          │ Checagem de alcance, paradas em obstáculos     │
-│ 2. Raycast em Grid    │ Colisão correta e detecção das bordas do mapa │
-│ 3. Cenário Praga      │ Detecção de praga, pulverização e retorno      │
-│ 4. Cenário Saudável   │ Classificação sem acionar bomba desnecessária  │
-│ 5. Obstáculo Surpresa │ Reflexo imediato, replanejamento e desvio      │
-│ 6. Alvo Bloqueado     │ Abortagem segura com FalhaCritica antes do fim │
-│ 7. Bateria Baixa      │ Validação pré-voo impedindo decolagem inviável │
-│ 8. Odometria Teórica  │ Cálculo de drift zerado em modo sem ruído      │
-└───────────────────────┴────────────────────────────────────────────────┘
-```
+| Cor na Foto | Classe Identificada | Valor na Matriz | Comportamento no A\* / Operação |
+| :--- | :--- | :---: | :--- |
+| **Bege Claro** | Estrada / Acesso Livre | `0` | Custo 1 (Pista rápida, menor atrito e maior velocidade). |
+| **Cinza Escuro / Azul** | Pedras, Muros, Lagoa | `1` | **Intransponível** (o robô contorna obrigatoriamente). |
+| **Verde** | Lavoura / Plantação Sadia | `2` | Custo 3 (Penalidade alta para evitar amassar a cultura). |
+| **Vermelho / Laranja** | Foco de Daninha / Praga | `3` | **Alvo** prioritário para inspeção e aplicação localizada. |
+| **Azul Claro (Simulado)** | Área Tratada | `4` | Célula pós-pulverização (bomba acionada). |
 
 ---
 
 ## 💻 Guia Passo a Passo: Como Executar
 
 ### Pré-requisitos
-* **Python 3.10 ou superior** instalado na máquina.
-* Git instalado (opcional, para clonar).
+* **Python 3.10 ou superior** instalado.
+* Git instalado.
 
----
+### 1. Clone o repositório e instale os pacotes
 
-### Opção 1: Via Linha de Comando (Terminal / Prompt / PowerShell)
-
-#### 1. Clone o repositório
 ```bash
 git clone https://github.com/rodolfozion1719/Robo_Agricola-EdgeAI.git
 cd Robo_Agricola-EdgeAI
-```
-
-#### 2. Crie e ative um ambiente virtual (recomendado)
-
-* **No Linux / macOS:**
-  ```bash
-  python3 -m venv .venv
-  source .venv/bin/activate
-  ```
-
-* **No Windows (PowerShell):**
-  ```powershell
-  python -m venv .venv
-  .venv\Scripts\Activate.ps1
-  ```
-  *(Se aparecer aviso de script restrito no PowerShell, execute antes: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`)*
-
-#### 3. Instale as dependências
-```bash
 pip install -r requirements.txt
 ```
 
-#### 4. Execute a simulação com animação gráfica
+### 2. Executando com uma Imagem de Lavoura
+
+Você pode passar qualquer foto de lavoura via linha de comando:
+
 ```bash
-python robo_agricola_final.py
+# Executa a simulação carregando a imagem fornecida:
+python robo_agricola.py lavoura_2.png
 ```
-* Uma janela do `matplotlib` abrirá mostrando o mapa 2D, traçado da rota e telemetria em tempo real.
-* Ao finalizar, um relatório detalhado será impresso no console e o arquivo `odometria_vs_real.png` será criado no diretório raiz.
 
-#### 5. Execute a bateria de testes automatizados
+* O robô processará a imagem, transformará em grade de navegação, posicionará a garagem e iniciará a missão.
+* A animação do painel triplo será apresentada e o arquivo **`missao_robo.gif`** será gerado automaticamente.
+
+### 3. Executando no Modo Padrão (Sem Imagem)
+
+Caso rode sem passar arquivo:
 ```bash
-python robo_agricola_final.py --testes
+python robo_agricola.py
 ```
-* Se tudo estiver correto, você verá a mensagem:
-  ```text
-  Todos os testes passaram (sensor, praga, saudavel, obstaculo imprevisto, alvo cercado, bateria insuficiente, odometria sem ruido).
-  ```
+O simulador usará a fazenda sintética baseada no grid original $10 \times 10$ da disciplina.
 
----
+### 4. Executando no Google Colab
 
-### Opção 2: Pelo Visual Studio Code (VS Code)
+Basta abrir o arquivo no Google Colab e executar:
+1. O Colab exibirá um botão **"Escolher arquivos"**.
+2. Faça o upload de `lavoura_2.png` (ou cancele para usar o mapa padrão).
+3. O painel interativo renderizará os passos diretamente no notebook.
 
-1. Abra a pasta do projeto no VS Code: **File > Open Folder... > selecione `Robo_Agricola-EdgeAI`**.
-2. Abra o terminal integrado com o atalho: `Ctrl + ~` (ou `Ctrl + '`).
-3. Instale os requisitos no terminal:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Abra o arquivo `robo_agricola_final.py` e clique no botão de **Play ▶ (Run Python File)** no canto superior direito.
+### 5. Executando os Testes Automatizados
 
----
+O sistema conta com testes que verificam raycasting, matriz inversa, falhas por bateria baixa e rotas bloqueadas:
 
-## ⚙️ Configuração dos Cenários
-
-No final de `robo_agricola_final.py` (dentro de `if __name__ == "__main__":`), você pode alterar as variáveis para testar diferentes situações:
-
-```python
-# 1. Alterne o diagnóstico da planta para testar os dois caminhos da IA:
-CENARIO_TESTE = "PRAGA"      # Robô detecta praga e pulveriza
-# CENARIO_TESTE = "SAUDAVEL" # Robô preserva a planta e retorna
-
-# 2. Desative a animação caso queira execução instantânea no terminal:
-robo = RoboAgricolaAutonomo(
-    grid=MAPA_LAVOURA,
-    grid_real=MAPA_REAL_SURPRESA,
-    base=(0, 0),
-    alvo=(7, 8),
-    X_treino=X_treino,
-    y_treino=y_treino,
-    dados_alvo_sensor=leitura_simulada,
-    animar=False,            # <-- altere para False para rodar sem tela
-    gerar_grafico=True,
-    seed=42,
-)
+```bash
+python robo_agricola.py --testes
 ```
 
 ---
 
-## 📊 Saídas Geradas
+## 📊 Física da Energia e Dinâmica de Peso
 
-* **Terminal:** Tabela comparativa de busca (**BFS vs Gulosa vs A***), logs passo a passo da FSM e balanço energético final.
-* **Janela Gráfica:** Trajetória percorrida (ida e volta), níveis de bateria e estado do robô em tempo real.
-* **`odometria_vs_real.png`:** Comparação gráfica entre odometria pura (*drift* por terreno escorregadio) e a correção periódica por GPS.
+* **Peso Inicial (Tanque Cheio):** $30\,\text{kg (chassi)} + 20\,\text{kg (calda)} = 50\,\text{kg}$.
+* **Consumo por Bloco:** $\text{Consumo} = (1.5 + \text{litros} \times 0.05) \times \text{escala}$.
+* **Impacto do Spot Spraying na Volta:**
+  * Se pulverizou: retorna com peso mínimo ($30\,\text{kg}$), economizando bateria por bloco percorrido.
+  * Se o alvo for saudável: retorna pesado ($50\,\text{kg}$), com maior gasto proporcional.
+* **Custo da Bomba:** O acionamento elétrico da bomba de pulverização debita bateria proporcionalmente ao número de células cobertas.
 
 ---
 
-<div align="center">
-  <sub>Projeto acadêmico e de pesquisa em robótica autônoma aplicada ao agronegócio.</sub>
-</div>
+## 📂 Artefatos Gerados
+
+* `missao_robo.gif`: Animação visual completa dos 3 painéis (mundo físico, visão de máquina e telemetria).
+* `odometria_vs_real.png`: Gráfico bidimensional comparando a rota teórica, o drift com ruído gaussiano e as correções com GPS.
