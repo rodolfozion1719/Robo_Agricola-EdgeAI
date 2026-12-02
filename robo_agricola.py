@@ -75,7 +75,8 @@ TERRENO_PLANTADO = (LAVOURA, ALVO, PULVERIZADO)
 DIRECOES = [(-1, 0), (1, 0), (0, 1), (0, -1)]
 NOMES_DIRECAO = {(-1, 0): "Norte", (1, 0): "Sul", (0, 1): "Leste", (0, -1): "Oeste"}
 
-RESERVA_MINIMA_BATERIA: float = 15.0
+RESERVA_MINIMA_BATERIA: float = 15.0   # planejamento (pre-voo)
+RESERVA_EMERGENCIA: float = 10.0       # decisoes durante a missao
 FATOR_BATERIA_LAVOURA: float = 1.20
 CUSTO_BOMBA_TOTAL: float = 15.0       # % de bateria para esvaziar o tanque inteiro
 ALCANCE_SENSOR: int = 2
@@ -718,10 +719,12 @@ class RoboAgricolaAutonomo:
         while self.proxima_parada():
             ida = self.calcular_rota_astar(self.posicao_atual, self.alvo) or []
             volta = self.calcular_rota_astar(self.alvo, self.base) or []
+            n = len(self.cobertura[self.alvo])
+            litros_depois = max(0.0, self.litros_tanque - self.capacidade_tanque_l * n / len(self.celulas_praga))
             custo = (self.estimar_energia_rota(ida, self.litros_tanque)
-                     + CUSTO_BOMBA_TOTAL * len(self.cobertura[self.alvo]) / len(self.celulas_praga)
-                     + self.estimar_energia_rota(volta, self.litros_tanque))
-            if ida and self.porcentagem_bateria - custo >= RESERVA_MINIMA_BATERIA:
+                     + CUSTO_BOMBA_TOTAL * n / len(self.celulas_praga)
+                     + self.estimar_energia_rota(volta, litros_depois))   # volta mais leve
+            if ida and self.porcentagem_bateria - custo >= RESERVA_EMERGENCIA:
                 self.mudar_estado(IndoParaAlvo())
                 return
             self.registrar_log(f"Pulando parada {self.alvo}: bateria nao garante a volta")
@@ -862,7 +865,7 @@ class RoboAgricolaAutonomo:
         if rota is None:
             return True     # deixa o replanejamento decidir
         volta = self.estimar_energia_rota(rota, self.litros_tanque)
-        return self.porcentagem_bateria - gasto_passo - volta >= RESERVA_MINIMA_BATERIA - 5.0
+        return self.porcentagem_bateria - gasto_passo - volta >= RESERVA_EMERGENCIA
 
     def navegar_rota(self, rota, fase="IDA"):
         """Retorna 'OK', 'BLOQUEADO' (reflexo), 'ABORTAR' (bateria) ou 'FALHA'."""
@@ -972,9 +975,9 @@ class RoboAgricolaAutonomo:
         fundo = "#f5f1e8"
         if self.animar and not EM_NOTEBOOK:
             plt.ion()
-        self.fig = plt.figure(figsize=(17.5, 6.6), facecolor=fundo)
+        self.fig = plt.figure(figsize=(17.5, 7.0), facecolor=fundo)
         gs = self.fig.add_gridspec(1, 3, width_ratios=[1.0, 1.0, 0.95], wspace=0.10,
-                                   left=0.02, right=0.99, top=0.88, bottom=0.10)
+                                   left=0.02, right=0.99, top=0.89, bottom=0.15)
         ax_f = self.fig.add_subplot(gs[0])
         ax_m = self.fig.add_subplot(gs[1])
         ax_p = self.fig.add_subplot(gs[2])
@@ -1152,7 +1155,7 @@ class RoboAgricolaAutonomo:
                 barra.set_facecolor(cor_bat)
             txt.set_text(f"{rotulo}: {texto}")
 
-        parada = (f"{self.indice_parada + 1}/{len(self.paradas)}" if self.paradas else "-")
+        parada = (f"{min(self.indice_parada + 1, len(self.paradas))}/{len(self.paradas)}" if self.paradas else "-")
         self.txt_telemetria.set_text(
             f"Estado FSM   : {self.nome_estado}\n"
             f"Motor ligado?: {self.status_motor}\n"
@@ -1354,8 +1357,10 @@ def executar_testes():
     r = missao(grid=g, real=real)
     assert r.nome_estado == "Concluido" and r.reflexos_ativados >= 1 and r.obstaculos_descobertos
     cercado = [linha[:] for linha in MAPA_LAVOURA]
-    for a, b in ((6, 8), (8, 8), (7, 7), (7, 9)):
-        cercado[a][b] = OBSTACULO
+    for a in (6, 7, 8):          # a barra alcanca diagonais: cerca as 8 vizinhas
+        for b in (7, 8, 9):
+            if (a, b) != (7, 8):
+                cercado[a][b] = OBSTACULO
     r = missao(grid=cercado)
     assert r.nome_estado == "FalhaCritica" and r.distancia_ida == 0
     r = missao(bateria_inicial=40.0)
@@ -1370,8 +1375,7 @@ def executar_testes():
 # ============================================================================
 if __name__ == "__main__":
     if "--testes" in sys.argv:
-        with contextlib.redirect_stdout(io.StringIO()) if False else contextlib.nullcontext():
-            executar_testes()
+        executar_testes()
         sys.exit(0)
 
     X_treino, y_treino = carregar_dados_treinamento()
